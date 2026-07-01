@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>チェス タクティクス パターン クイズ</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .board-cell { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; font-size: 32px; line-height: 1; }
+  .light { background: #f0d9b5; }
+  .dark  { background: #b58863; }
+  .highlight-from { background: #7fc97f !important; }
+  .highlight-to   { background: #f6f669 !important; }
+  .highlight-key  { background: #ff6b6b !important; }
+  .option-btn { transition: all 0.15s; }
+  .option-btn:hover { transform: translateY(-1px); }
+  .option-btn.correct { background: #16a34a !important; color: white !important; }
+  .option-btn.wrong   { background: #dc2626 !important; color: white !important; }
+  .progress-bar { height: 6px; background: #4f46e5; border-radius: 3px; transition: width 0.4s; }
+</style>
+</head>
+<body class="bg-slate-900 min-h-screen text-white flex flex-col items-center py-6 px-4" role="main" aria-label="チェスタクティクスクイズ">
+
+<div class="w-full max-w-2xl flex flex-col gap-5">
+
+  <div class="flex items-center justify-between">
+    <h1 class="text-xl font-bold">チェス タクティクス クイズ</h1>
+    <div class="flex items-center gap-3">
+      <span id="score-display" class="text-indigo-300 font-semibold text-sm">スコア: 0 / 0</span>
+      <button onclick="restartQuiz()" class="bg-slate-700 hover:bg-slate-600 text-sm px-3 py-1.5 rounded-lg" aria-label="最初からやり直す">最初から</button>
+    </div>
+  </div>
+
+  <!-- Progress -->
+  <div class="bg-slate-800 rounded-full h-1.5 overflow-hidden" role="progressbar" aria-label="進捗">
+    <div id="progress-bar" class="progress-bar" style="width:0%"></div>
+  </div>
+  <div class="flex justify-between text-xs text-slate-500">
+    <span id="q-counter">問題 1 / 20</span>
+    <span id="pattern-badge" class="bg-indigo-900 text-indigo-300 px-2 py-0.5 rounded-full font-semibold"></span>
+  </div>
+
+  <!-- Question -->
+  <div class="bg-slate-800 rounded-2xl p-5 flex flex-col gap-4">
+    <p id="question-text" class="text-base leading-relaxed text-slate-200"></p>
+
+    <!-- Board -->
+    <div class="flex justify-center">
+      <div id="chess-board" role="img" aria-label="チェス盤面"></div>
+    </div>
+
+    <!-- Board legend -->
+    <p id="board-legend" class="text-xs text-slate-400 text-center"></p>
+  </div>
+
+  <!-- Options -->
+  <div id="options-grid" class="grid grid-cols-2 gap-3"></div>
+
+  <!-- Feedback -->
+  <div id="feedback" class="hidden bg-slate-800 rounded-xl p-4 border-l-4">
+    <p id="feedback-title" class="font-bold text-base mb-1"></p>
+    <p id="feedback-body" class="text-sm text-slate-300 leading-relaxed"></p>
+    <button id="next-btn" onclick="nextQuestion()" class="mt-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm px-4 py-2 rounded-lg" aria-label="次の問題へ">次の問題 →</button>
+  </div>
+
+  <!-- Final result -->
+  <div id="final-result" class="hidden bg-slate-800 rounded-2xl p-6 text-center">
+    <p class="text-3xl font-bold mb-2">🏆 クイズ完了！</p>
+    <p id="final-score" class="text-xl text-indigo-300 font-semibold mb-4"></p>
+    <p id="final-msg" class="text-slate-300 text-sm mb-5"></p>
+    <button onclick="restartQuiz()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-semibold" aria-label="もう一度挑戦">もう一度挑戦</button>
+  </div>
+
+</div>
+
+<script>
+// ---- Quiz Data (20 questions) ----
+// board: 8x8 array, '' or piece emoji. null = default starting
+// highlights: { from, to, key } = square names e.g. 'e4'
+const QUESTIONS = [
+  {
+    pattern: 'フォーク',
+    q: '白のナイトがe5にいます。黒のルークがd7とg6にいます。ナイトを動かして両方のルークを同時に攻撃（フォーク）する手はどれですか？',
+    board: [
+      ['','','','','','','',''],
+      ['','','','r','','','',''],
+      ['','','','','','','r',''],
+      ['','','','','N','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+    ],
+    highlights: { from: 'e5', key: 'f7' },
+    legend: '白: N=ナイト 黒: r=ルーク (e5=ナイト, d7/g6=ルーク)',
+    options: ['Nf7（フォーク！）', 'Nd3', 'Nc4', 'Ng4'],
+    correct: 0,
+    explanation: 'Nf7はd7のルークとh8のマスを同時に攻撃します。フォークとは1つのコマで相手の複数のコマを同時に攻撃するタクティクスです。ナイトは特にフォークが得意です。'
+  },
+  {
+    pattern: 'ピン',
+    q: '白のビショップがb3にいます。黒のキング（e6）と黒のナイト（d5）がいます。ビショップを動かしてナイトをキングにピンする手を選んでください。',
+    board: [
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','k','','',''],
+      ['','','','n','','','',''],
+      ['','','','','','','',''],
+      ['','B','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+    ],
+    highlights: { from: 'b3', to: 'b3', key: 'd5' },
+    legend: '白: B=ビショップ 黒: k=キング, n=ナイト',
+    options: ['Bb3（現在位置でピン成立）', 'Ba4', 'Bc2', 'Bd1'],
+    correct: 0,
+    explanation: 'ビショップがb3にある場合、b3-d5-e6の対角線上にナイトとキングが並んでいます。ナイトは動くとキングが攻撃を受けるため「ピン」されています。ピンとは、より価値の高い駒の前に駒を置いて動けなくさせるタクティクスです。'
+  },
+  {
+    pattern: 'スキュア',
+    q: 'スキュアとは、価値の高い駒を攻撃し、逃げた後ろの駒を取るタクティクスです。白のルークがa1にいます。黒のクイーン（a8）の後ろに黒のルーク（a5）があります。正しい手は？',
+    board: [
+      ['r_b','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['q_b','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['R','','','','','','',''],
+    ],
+    highlights: { from: 'a1', key: 'a8' },
+    legend: '白: R=ルーク (a1) 黒: Q=クイーン (a8), r=ルーク (a5)',
+    options: ['Ra1（ルークでa列を攻撃）', 'Ra4', 'Rb1', 'Ra2'],
+    correct: 0,
+    explanation: 'スキュアはピンの逆です。価値の高い駒（クイーン）を攻撃し、逃げた後ろの安価な駒（ルーク）を取ります。白ルークがa1からa列を攻撃すると、黒クイーンは逃げざるを得ず、後ろのルークを取られます。'
+  },
+  {
+    pattern: '発見チェック',
+    q: '発見チェック（ディスカバード・チェック）とは、駒を動かすことで後ろの駒がチェックをかけるタクティクスです。白のビショップがe4、白のルークがe1にいます。何をすれば発見チェックになりますか？',
+    board: [
+      ['','','','','k','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','B','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','R','','',''],
+    ],
+    highlights: { from: 'e4', key: 'e1' },
+    legend: '白: B=ビショップ (e4), R=ルーク (e1) 黒: k=キング (e8)',
+    options: ['ビショップを動かすとルークがe8キングにチェック', 'ルークをe8へ', 'ビショップをa8へ', 'ルークをd1へ'],
+    correct: 0,
+    explanation: 'e4のビショップがe列から外れると、e1のルークがe8のキングに直接チェックをかけます。これが発見チェックです。動かした駒が別の脅威を作れば「発見攻撃」として2つの脅威が同時に生まれます。'
+  },
+  {
+    pattern: 'ダブルチェック',
+    q: 'ダブルチェックとは2つの駒が同時にキングにチェックをかける状態です。この場合、相手はどうするしかありませんか？',
+    board: [
+      ['','','','','k','','',''],
+      ['','','','','','','',''],
+      ['','','','','','R','',''],
+      ['','','','','','','',''],
+      ['','','','','','','B',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+    ],
+    highlights: { key: 'e8' },
+    legend: '白: R=ルーク (f6), B=ビショップ (g4) 黒: k=キング (e8)',
+    options: ['キングが逃げるしかない', 'チェックを遮断する', 'チェックした駒を取る', 'クイーンでブロック'],
+    correct: 0,
+    explanation: 'ダブルチェックでは2枚の駒が同時にキングを攻撃しています。1枚しか遮断・取ることができないため、キングが自分で逃げる以外に解決策がありません。これがダブルチェックの最大の強みです。'
+  },
+  {
+    pattern: 'バック・ランク・メイト',
+    q: 'バックランクメイトとは、相手のポーンが自陣最後列のキングを守っているが、後ろからルーク/クイーンでチェックメイトする手筋です。今すぐメイトにできる手は？',
+    board: [
+      ['r_b','','','','k_b','','','r_b'],
+      ['p_b','p_b','p_b','','','p_b','p_b','p_b'],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['P','P','P','','','P','P','P'],
+      ['R','','','','K','','','R'],
+    ],
+    highlights: { from: 'a1', key: 'e8' },
+    legend: '白: R=ルーク, K=キング, P=ポーン 黒: r=ルーク, k=キング, p=ポーン',
+    options: ['Ra8（バックランクメイト）', 'Ra7', 'Rb1', 'Rh3'],
+    correct: 0,
+    explanation: '白ルークをa8に動かすと、黒キングはa8のルークの攻撃を受け、逃げ場もなく（b8〜d8はルークの攻撃範囲）、ポーンが退路を塞いでいます。これがバックランクメイトです。'
+  },
+  {
+    pattern: 'スマザード・メイト',
+    q: 'スマザードメイトとは、ナイトによるチェックメイトで、キングが自分の駒に囲まれて逃げられない状態です。次の手でナイトメイトを実現するには？',
+    board: [
+      ['r_b','','','','k_b','','',''],
+      ['','','','','','p_b','p_b','q_b'],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','N','',''],
+    ],
+    highlights: { from: 'f1', key: 'e8' },
+    legend: '白: N=ナイト (f1) 黒: k=キング (e8), q=クイーン (h7), p=ポーン (f7,g7), r=ルーク (a8)',
+    options: ['Ng3→Nh5→Nf6→Nd7#', 'Ne3', 'Nd2', 'Ng3'],
+    correct: 0,
+    explanation: 'スマザードメイトは通常、クイーンのサクリファイスとナイトのメイトの組み合わせで発生します。キングが自駒に囲まれた状態でナイトにチェックメイトされます。ナイトは他の駒に遮られないため、密集した局面で特に有効です。'
+  },
+  {
+    pattern: 'フォーク',
+    q: 'クイーンフォークとは、クイーンで相手の2つ以上の駒を同時に攻撃することです。白クイーンがd1にいます。黒キング（e8）と黒ルーク（h5）を同時に攻撃するには？',
+    board: [
+      ['','','','','k_b','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','','r_b'],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','Q','','','',''],
+    ],
+    highlights: { from: 'd1', key: 'e8' },
+    legend: '白: Q=クイーン (d1) 黒: k=キング (e8), r=ルーク (h5)',
+    options: ['Qd5（キングとルークをフォーク）', 'Qd4', 'Qe2', 'Qh5'],
+    correct: 0,
+    explanation: 'Qd5に動かすと、d5からe8方向（対角線）でキングにチェックをかけつつ、d5からh5（横）でルークも攻撃します。クイーンは全方向に動けるため、フォークが非常に強力です。'
+  },
+  {
+    pattern: 'ピン',
+    q: '絶対ピン（アブソリュートピン）とは、ピンされた駒が動くとキングが攻撃を受けるため、ルール上動かせない状態です。次の局面で絶対ピンが成立しているのはどの駒ですか？',
+    board: [
+      ['','','','','k_b','','',''],
+      ['','','','','n_b','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','R','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+    ],
+    highlights: { key: 'e7' },
+    legend: '白: R=ルーク (e4) 黒: k=キング (e8), n=ナイト (e7)',
+    options: ['e7のナイト（動くとキングがルークに取られる）', 'e8のキング', 'e4のルーク', 'ピンされた駒はない'],
+    correct: 0,
+    explanation: '黒のe7ナイトは白のe4ルークによって絶対ピンされています。ナイトが動くと、e4のルークがe8のキングを取ることができます。キングを危険にさらすことはルール上禁止されているため、このナイトは一切動かせません。'
+  },
+  {
+    pattern: 'テンポ・ズウィッシェンツーク',
+    q: 'ズウィッシェンツーク（中間手）とは、相手の期待する応手をせずに、より効果的な手を先に指すことです。相手がプレッシャーをかけてきたとき、まず重要な手を指してから対処する技法です。この考え方を最もよく表しているのは？',
+    board: [
+      ['','','','','k_b','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','q_b','',''],
+      ['','','','','','','',''],
+      ['','','','','','Q','',''],
+      ['','','','','','','',''],
+      ['','','','','K','','',''],
+    ],
+    highlights: { from: 'f3', key: 'f5' },
+    legend: '白: Q=クイーン (f3), K=キング (e1) 黒: q=クイーン (f5), k=キング (e8)',
+    options: ['まずチェックをかけてから白クイーンを逃がす', '白クイーンをすぐ逃がす', 'キングを逃がす', 'パスする'],
+    correct: 0,
+    explanation: 'ズウィッシェンツーク（ドイツ語で「中間手」）は、相手が期待する手の前に、より重要な手を差し込む技法です。例えばクイーンが攻撃されていても、まずチェックをかけて相手を応手させてからクイーンを逃がすことで、テンポを得ることができます。'
+  },
+  {
+    pattern: 'サクリファイス',
+    q: 'サクリファイス（犠牲）とは、より大きな利益のために意図的に駒を犠牲にすることです。白がビショップをサクリファイスしてキングを危険にさらす手として知られる「ギリシャプレゼント」の目的は？',
+    board: [
+      ['r_b','n_b','b_b','q_b','k_b','','n_b','r_b'],
+      ['p_b','p_b','p_b','','','p_b','p_b','p_b'],
+      ['','','','p_b','','','',''],
+      ['','','','','p_b','','',''],
+      ['','','B','','P','','',''],
+      ['','','','','','N','',''],
+      ['P','P','P','P','','P','P','P'],
+      ['R','N','B','Q','K','','','R'],
+    ],
+    highlights: { from: 'c4', key: 'h7' },
+    legend: '白: B=ビショップ (c4) 黒: p=ポーン (h7). Bxh7+でキングを誘い出すサクリファイス',
+    options: ['Bxh7+ でキングを誘い出してアタック', 'ビショップを守る', 'クイーンを先に動かす', 'ポーンを前進'],
+    correct: 0,
+    explanation: 'ギリシャプレゼント（Bxh7+）は、h7のポーンにビショップを犠牲にして黒キングを誘い出すタクティクスです。Kxh7の後、ナイトのNg5+でキングへの攻撃が続き、ナイトとビショップのコンビネーションでメイトを目指します。'
+  },
+  {
+    pattern: 'エックス線攻撃',
+    q: 'エックス線攻撃（X線攻撃）とは、2つの同方向に動ける駒が直線上に並び、間の駒が取られても攻撃が続く戦術です。白ルーク（a1）と白ルーク（a3）が縦列にいる場合、黒ルークがa2を占めたらどうなりますか？',
+    board: [
+      ['','','','','k_b','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['R','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['R','','','','','','',''],
+    ],
+    highlights: { from: 'a1', key: 'a3' },
+    legend: '白: R=ルーク (a1, a3). 黒がa2に駒を置いても...',
+    options: ['a2の駒を取った後もa3ルークが守られる', '黒がa2を安全に占有できる', 'a1ルークが孤立する', '白は不利になる'],
+    correct: 0,
+    explanation: 'エックス線攻撃では、a1のルークがa3のルークを「守って」います。黒がa2に駒を置いても、その駒を取れば次にa3のルークが残ります。この相互サポート関係がX線の概念で、見えない攻撃線を通じた間接的な防御です。'
+  },
+  {
+    pattern: '開放線',
+    q: '開放線（オープン・ファイル）の活用とは、ポーンがいない縦列にルークを配置して支配することです。正しい運用方針は？',
+    board: [
+      ['r_b','','','','k_b','','','r_b'],
+      ['p_b','p_b','p_b','','p_b','p_b','p_b','p_b'],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','P','','','',''],
+      ['','','','','','','',''],
+      ['P','P','P','','P','P','P','P'],
+      ['R','','','','K','','','R'],
+    ],
+    highlights: { from: 'a1', key: 'd4' },
+    legend: 'D列はポーンがなく開放線。白: R=ルーク (a1/h1), K=キング (e1)',
+    options: ['ルークをd列（開放線）へ展開', 'ルークはh列に留まる', 'キングでd列を守る', 'ポーンをd列に戻す'],
+    correct: 0,
+    explanation: '開放線（ポーンのない縦列）はルークにとって最も価値の高い位置です。d列が開放されている場合、白はRd1（またはRd2など）でd列にルークを配置し、相手陣地への侵入路を確保することが基本原則です。'
+  },
+  {
+    pattern: '遡及手（テンポ取り）',
+    q: 'テンポとは将棋の「手番」に相当し、テンポを得るとは相手が応手を強制されることです。テンポを得る手として最も効果的なのは？',
+    board: [
+      ['','','','','k_b','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','b_b','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','K','','B',''],
+    ],
+    highlights: { from: 'g1', key: 'f4' },
+    legend: '白: B=ビショップ (g1), K=キング (e1) 黒: b=ビショップ (f4), k=キング (e8)',
+    options: ['Bh3+（チェックでテンポ取り）', 'Bf2', 'Be3（交換）', 'Bg2'],
+    correct: 0,
+    explanation: 'チェックをかけることは強制的に相手を応手させる（テンポを取る）最も確実な方法です。Bh3+はチェックで黒キングを動かすことを強制し、白はその間に他の目的を達成できます。テンポの概念はチェスの根幹をなす重要概念です。'
+  },
+  {
+    pattern: 'キング・セーフティ',
+    q: 'キングの安全確保において「キャスリング」の目的は何ですか？',
+    board: [
+      ['r_b','','','','k_b','','','r_b'],
+      ['p_b','p_b','p_b','','','p_b','p_b','p_b'],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['P','P','P','','','P','P','P'],
+      ['R','','','','K','','','R'],
+    ],
+    highlights: { from: 'e1', key: 'g1' },
+    legend: '白: Kが中央の危険なe1から安全なg1へキャスリングできる',
+    options: ['キングを安全な角に移動させルークを活性化', 'クイーンを守る', 'センターを支配する', 'ポーンを前進させる'],
+    correct: 0,
+    explanation: 'キャスリングはチェスで唯一キングが2マス動ける特殊な手です。中央の危険なe1から翼のg1（またはc1）へキングを移動させ、同時にルークをf1（またはd1）に活性化させます。早期のキャスリングはキングの安全のための最重要手順です。'
+  },
+  {
+    pattern: 'アウトポスト',
+    q: 'アウトポストとは、相手ポーンが攻撃できない安定した支点のことです。ナイトのアウトポストとして最も価値が高いのはどんな特徴の升ですか？',
+    board: [
+      ['r_b','','','','k_b','','',''],
+      ['p_b','','p_b','','','p_b','p_b','p_b'],
+      ['','p_b','','','','','',''],
+      ['','','','','n_b','','',''],
+      ['','','','N','','','',''],
+      ['','','','','','','',''],
+      ['P','P','','','','P','P','P'],
+      ['R','','','','K','','',''],
+    ],
+    highlights: { key: 'd5' },
+    legend: '白: N=ナイト (d4). d5は白にとって理想のアウトポスト（黒ポーンが守れない）',
+    options: ['相手ポーンが攻撃できないセンター升', '相手のキング近く', '自陣の升', 'ポーンが多い升'],
+    correct: 0,
+    explanation: 'd5のような升は、黒のポーン（b6・f7）がd5を攻撃できない場合、白ナイトの理想のアウトポストです。ナイトはここに安定して陣取り（e7、f6、b6、c7などを攻撃）でき、相手から簡単に追い出せません。アウトポストのナイトは非常に強力です。'
+  },
+  {
+    pattern: 'クイーンサイド多数派',
+    q: 'エンドゲームにおいてポーン多数派（メジョリティ）とは何ですか？',
+    board: [
+      ['','','','','k_b','','',''],
+      ['p_b','p_b','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['P','P','P','','','','',''],
+      ['','','','','K','','',''],
+    ],
+    highlights: { key: 'b2' },
+    legend: '白: P×3 (a2,b2,c2) vs 黒: p×2 (a7,b7). 白のクイーンサイド多数派',
+    options: ['相手より多いポーンでパスポーンを作れる優位', 'ポーンを前進させるだけ', 'キングを前進させる', 'ポーンを交換して楽になる'],
+    correct: 0,
+    explanation: 'クイーンサイドのポーン多数派（3対2など）があると、ポーンを前進・交換することで相手が止められないパスポーン（前に相手ポーンがいないポーン）を作ることができます。エンドゲームではパスポーンが昇格に直結するため、この優位は決定的です。'
+  },
+  {
+    pattern: 'オポジション',
+    q: 'オポジション（キング対抗）とは、2つのキングが同一列・行・対角線上で1マス（奇数マス）離れて向かい合う状態です。この状態でどちらが有利ですか？',
+    board: [
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','k_b','','',''],
+      ['','','','','K','','',''],
+    ],
+    highlights: { from: 'e1', key: 'e2' },
+    legend: '白K(e1)と黒k(e2)がオポジション状態。手番側が不利',
+    options: ['手番ではない方（オポジションを取った方）が有利', '手番がある方が有利', '常に白が有利', '影響なし'],
+    correct: 0,
+    explanation: 'オポジションでは「手番を持つ方が不利」というパラドックスがあります。動かなければならない側のキングが後退を強いられるからです。エンドゲームでオポジションを取れるかどうかが、パスポーンの昇格成否や引き分け・勝利の分岐点になります。'
+  },
+  {
+    pattern: 'ツークツワング',
+    q: 'ツークツワング（Zugzwang）とは、どの手を指しても局面が悪化するため、「パスできれば有利」な状態です。チェスにパスは存在しないため、これは強力な武器になります。この状況が最も多いのは？',
+    board: [
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','p_b','','','','',''],
+      ['','','P','','','','',''],
+      ['','','K','','','','',''],
+      ['','','','','','','',''],
+      ['','','k_b','','','','',''],
+    ],
+    highlights: { key: 'c2' },
+    legend: '黒k(c1)がツークツワング：どこに動いても白に有利になる',
+    options: ['エンドゲームのキングとポーンの対決', 'オープニング', 'ミドルゲームのクイーン戦', '序盤のキャスリング後'],
+    correct: 0,
+    explanation: 'ツークツワングはエンドゲームで最も頻繁に発生します。特にキングとポーンのエンドゲームでは、相手キングをツークツワングに追い込むことで、自分のポーンを昇格させたり、相手のポーンを取ることができます。「パスできれば引き分けなのに」という局面が典型例です。'
+  },
+  {
+    pattern: 'ルーク最終列',
+    q: 'ルークが相手の最終列（7段目・8段目）に侵入することはなぜ強力ですか？',
+    board: [
+      ['','R','','','k_b','','',''],
+      ['p_b','p_b','','','','p_b','p_b','p_b'],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['','','','','','','',''],
+      ['P','P','','','','P','P','P'],
+      ['','','','','K','','',''],
+    ],
+    highlights: { from: 'b8', key: 'b7' },
+    legend: '白R(b8)が相手最終列・次いでb7でポーンを狩れる',
+    options: ['相手ポーンを攻撃しキングを制限できる', 'キャスリング権を得る', 'ナイトを活性化できる', 'オープニング有利'],
+    correct: 0,
+    explanation: '7段目のルーク（豚 pigrook とも呼ばれます）は相手のポーンを狙い撃ちにでき、キングの退路を断ちます。さらにルーク2枚で7段目を支配（「豚2頭」）すると、一般に大きな物質的優位が得られます。エンドゲームでのルーク活用の基本原則です。'
+  }
+];
+
+// ---- State ----
+let questionOrder = [];
+let currentQ = 0;
+let score = 0;
+let answered = false;
+
+function shuffle(arr) {
+  for (let i = arr.length-1; i>0; i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [arr[i],arr[j]]=[arr[j],arr[i]];
+  }
+  return arr;
+}
+
+function restartQuiz() {
+  questionOrder = shuffle([...Array(QUESTIONS.length).keys()]);
+  currentQ = 0; score = 0; answered = false;
+  document.getElementById('final-result').classList.add('hidden');
+  document.getElementById('feedback').classList.add('hidden');
+  showQuestion();
+}
+
+function showQuestion() {
+  const q = QUESTIONS[questionOrder[currentQ]];
+  document.getElementById('q-counter').textContent = `問題 ${currentQ+1} / ${QUESTIONS.length}`;
+  document.getElementById('pattern-badge').textContent = q.pattern;
+  document.getElementById('progress-bar').style.width = `${(currentQ/QUESTIONS.length)*100}%`;
+  document.getElementById('score-display').textContent = `スコア: ${score} / ${currentQ}`;
+  document.getElementById('question-text').textContent = q.q;
+  document.getElementById('board-legend').textContent = q.legend;
+  document.getElementById('feedback').classList.add('hidden');
+  answered = false;
+
+  drawBoard(q);
+  renderOptions(q);
+}
+
+// ---- Board ----
+const FILES = ['a','b','c','d','e','f','g','h'];
+const RANKS = ['8','7','6','5','4','3','2','1'];
+const PIECES = {
+  'R': '♖', 'N': '♘', 'B': '♗', 'Q': '♕', 'K': '♔', 'P': '♙',
+  'r_b': '♜', 'n_b': '♞', 'b_b': '♝', 'q_b': '♛', 'k_b': '♚', 'p_b': '♟',
+  'r': '♜', 'n': '♞', 'b': '♝', 'q': '♛', 'k': '♚', 'p': '♟',
+};
+
+function sqToRC(sq) {
+  const file = FILES.indexOf(sq[0]);
+  const rank = RANKS.indexOf(sq[1]);
+  return { r: rank, c: file };
+}
+
+function drawBoard(q) {
+  const board = document.getElementById('chess-board');
+  board.innerHTML = '';
+  board.style.display = 'grid';
+  board.style.gridTemplateColumns = 'repeat(8, 52px)';
+
+  const hl = q.highlights || {};
+  const fromRC = hl.from ? sqToRC(hl.from) : null;
+  const toRC = hl.to ? sqToRC(hl.to) : null;
+  const keyRC = hl.key ? sqToRC(hl.key) : null;
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const cell = document.createElement('div');
+      const isLight = (r+c)%2===0;
+      cell.className = 'board-cell ' + (isLight?'light':'dark');
+
+      // Highlights
+      if (fromRC && fromRC.r===r && fromRC.c===c) cell.classList.add('highlight-from');
+      if (toRC && toRC.r===r && toRC.c===c) cell.classList.add('highlight-to');
+      if (keyRC && keyRC.r===r && keyRC.c===c) cell.classList.add('highlight-key');
+
+      const piece = q.board[r][c];
+      if (piece) {
+        cell.textContent = PIECES[piece] || piece;
+        cell.style.color = ['r_b','n_b','b_b','q_b','k_b','p_b','r','n','b','q','k','p'].includes(piece) ? '#1e293b' : '#1e3a5f';
+      }
+      board.appendChild(cell);
+    }
+  }
+}
+
+// ---- Options ----
+function renderOptions(q) {
+  const grid = document.getElementById('options-grid');
+  grid.innerHTML = '';
+  const shuffledOpts = q.options.map((o,i) => ({text:o,orig:i}));
+  // Don't shuffle options to keep correct answer consistent
+  shuffledOpts.forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'option-btn bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded-xl px-4 py-3 text-left';
+    btn.textContent = opt.text;
+    btn.setAttribute('aria-label', `選択肢 ${idx+1}: ${opt.text}`);
+    btn.onclick = () => selectOption(opt.orig, btn, q);
+    grid.appendChild(btn);
+  });
+}
+
+function selectOption(idx, btn, q) {
+  if (answered) return;
+  answered = true;
+
+  const btns = document.querySelectorAll('.option-btn');
+  btns.forEach(b => b.disabled = true);
+
+  if (idx === q.correct) {
+    btn.classList.add('correct');
+    score++;
+    showFeedback(true, q.explanation);
+  } else {
+    btn.classList.add('wrong');
+    // Show correct
+    const btnsArr = Array.from(btns);
+    btnsArr[q.correct]?.classList.add('correct');
+    showFeedback(false, q.explanation);
+  }
+  document.getElementById('score-display').textContent = `スコア: ${score} / ${currentQ+1}`;
+}
+
+function showFeedback(correct, explanation) {
+  const fb = document.getElementById('feedback');
+  fb.classList.remove('hidden');
+  fb.style.borderColor = correct ? '#16a34a' : '#dc2626';
+  document.getElementById('feedback-title').textContent = correct ? '正解！' : '不正解';
+  document.getElementById('feedback-title').style.color = correct ? '#16a34a' : '#dc2626';
+  document.getElementById('feedback-body').textContent = explanation;
+}
+
+function nextQuestion() {
+  currentQ++;
+  if (currentQ >= QUESTIONS.length) {
+    showFinal();
+  } else {
+    showQuestion();
+  }
+}
+
+function showFinal() {
+  document.getElementById('q-counter').textContent = `終了`;
+  document.getElementById('progress-bar').style.width = '100%';
+  document.getElementById('options-grid').innerHTML = '';
+  document.getElementById('feedback').classList.add('hidden');
+  document.getElementById('question-text').textContent = '';
+  document.getElementById('chess-board').innerHTML = '';
+  document.getElementById('board-legend').textContent = '';
+  document.getElementById('pattern-badge').textContent = '';
+
+  const pct = Math.round(score / QUESTIONS.length * 100);
+  document.getElementById('final-result').classList.remove('hidden');
+  document.getElementById('final-score').textContent = `${score} / ${QUESTIONS.length}問正解 (${pct}%)`;
+  let msg = '';
+  if (pct >= 90) msg = '素晴らしい！チェスタクティクスの達人です。';
+  else if (pct >= 70) msg = 'よくできました！さらに磨きをかけましょう。';
+  else if (pct >= 50) msg = 'まずまずです。タクティクスパターンを復習しましょう。';
+  else msg = '基本パターンから学び直してみましょう。繰り返しが大切です。';
+  document.getElementById('final-msg').textContent = msg;
+}
+
+// Start
+restartQuiz();
+</script>
+</body>
+</html>
